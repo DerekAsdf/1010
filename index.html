@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="1010">
+<meta name="theme-color" content="#808388">
+<title>1010</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 主畫面 -->
+  <section id="home" class="screen active">
+    <div class="home-inner">
+      <h1 class="logo"><span style="--c:#ffd84a">1</span><span style="--c:#4de0ff">0</span><span style="--c:#7cf26a">1</span><span style="--c:#ff6fa8">0</span></h1>
+
+      <div class="setting">
+        <div class="setting-label">棋盤大小</div>
+        <div class="stepper">
+          <button class="arrow" id="nMinus" aria-label="減少">◀</button>
+          <span class="val" id="nVal">10×10</span>
+          <button class="arrow" id="nPlus" aria-label="增加">▶</button>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div class="setting-label">待放方塊數</div>
+        <div class="stepper">
+          <button class="arrow" id="kMinus" aria-label="減少">◀</button>
+          <span class="val" id="kVal">3</span>
+          <button class="arrow" id="kPlus" aria-label="增加">▶</button>
+        </div>
+      </div>
+
+      <div class="home-best">最高分 <b id="homeBest">0</b></div>
+
+      <button class="btn big primary" id="startBtn">START</button>
+      <button class="btn" id="probBtn">方塊機率</button>
+    </div>
+  </section>
+
+  <!-- 方塊機率 -->
+  <section id="prob" class="screen">
+    <header class="prob-head">
+      <button class="btn small" id="probBack">◀ 返回</button>
+      <h2>方塊機率</h2>
+      <span class="total">總權重 <b id="probTotal">19</b></span>
+    </header>
+    <div class="presets">
+      <button class="chip" data-preset="equal">等機率</button>
+      <button class="chip" data-preset="easy">小方塊多</button>
+      <button class="chip" data-preset="hard">大方塊多</button>
+      <button class="chip" data-preset="nobig">不要 3×3</button>
+    </div>
+    <div class="prob-list scroll" id="probList"></div>
+    <div class="toast" id="toast"></div>
+  </section>
+
+  <!-- 遊戲畫面 -->
+  <section id="game" class="screen">
+    <div class="hud">
+      <div class="hud-item"><span>分數</span><b id="score">0</b></div>
+      <div class="hud-item"><span>最高分</span><b id="best">0</b></div>
+      <button class="pause-btn" id="pauseBtn" aria-label="暫停"><i></i><i></i></button>
+    </div>
+    <canvas id="cv"></canvas>
+
+    <div class="overlay" id="pauseOv">
+      <div class="panel">
+        <h2>暫停</h2>
+        <button class="btn big primary" id="resumeBtn">繼續</button>
+        <button class="btn" id="restartBtn">重新開始</button>
+        <button class="btn" id="homeBtn">回主畫面</button>
+      </div>
+    </div>
+
+    <div class="overlay clear" id="countOv"><span id="countNum">3</span></div>
+
+    <div class="overlay" id="resultOv">
+      <div class="panel">
+        <h2>遊戲結束</h2>
+        <div class="newrec" id="newRec">新紀錄！</div>
+        <div class="res-row"><span>本局分數</span><b id="resScore">0</b></div>
+        <div class="res-row"><span>最高分 (<span id="resCfg"></span>)</span><b id="resBest">0</b></div>
+        <button class="btn big primary" id="againBtn">再玩一次</button>
+        <button class="btn" id="resHomeBtn">回主畫面</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+<script src="game.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1010 核心邏輯測試</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", sans-serif; background: #808388; color: #fff; padding: 16px; }
+  li { margin: 4px 0; } .ok { color: #9dff8a; } .bad { color: #ff8a8a; font-weight: bold; }
+  #sum { font-size: 20px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div id="sum"></div>
+<ul id="out"></ul>
+<script src="game.js"></script>
+<script>
+const { Game, SHAPES, scoreForLines, isValidWeights } = Game1010;
+const results = [];
+function test(name, fn) {
+  try { fn(); results.push([name, true]); }
+  catch (e) { results.push([name, false, e.message]); }
+}
+function eq(a, b, msg) {
+  const A = JSON.stringify(a), B = JSON.stringify(b);
+  if (A !== B) throw new Error(`${msg || ''} 預期 ${B}，得到 ${A}`);
+}
+function ok(v, msg) { if (!v) throw new Error(msg || '條件不成立'); }
+const byName = n => SHAPES.findIndex(s => s.name === n);
+const DOT = byName('1×1'), SQ2 = byName('2×2'), SQ3 = byName('3×3'), H5 = byName('橫 1×5'), V5 = byName('豎 5×1');
+const blank = (n, k = 3) => new Game(n, k, { autoRefill: false });
+
+test('共有 19 種形狀', () => eq(SHAPES.length, 19));
+test('形狀格數分佈正確', () => {
+  const cnt = {};
+  SHAPES.forEach(s => cnt[s.size] = (cnt[s.size] || 0) + 1);
+  // 1:單格  2:直條x2  3:直條x2+小Lx4  4:直條x2+2x2  5:直條x2+大Lx4  9:3x3
+  eq(cnt, { 1: 1, 2: 2, 3: 6, 4: 3, 5: 6, 9: 1 });
+});
+test('形狀沒有重複', () => {
+  const keys = SHAPES.map(s => JSON.stringify(s.cells.slice().sort()));
+  eq(new Set(keys).size, 19);
+});
+test('計分公式 10L + 3(L−1)', () => {
+  eq([0, 1, 2, 3, 4].map(scoreForLines), [0, 10, 23, 36, 49]);
+});
+
+for (const n of [6, 12]) {
+  test(`N=${n}：不能超出邊界`, () => {
+    const g = blank(n);
+    ok(g.canPlace(H5, 0, n - 5), '右邊剛好放得下');
+    ok(!g.canPlace(H5, 0, n - 4), '右邊超出');
+    ok(g.canPlace(V5, n - 5, 0), '下方剛好放得下');
+    ok(!g.canPlace(V5, n - 4, 0), '下方超出');
+    ok(!g.canPlace(DOT, -1, 0) && !g.canPlace(DOT, 0, -1), '負座標');
+    ok(g.canPlace(SQ3, n - 3, n - 3) && !g.canPlace(SQ3, n - 2, n - 3), '3×3 角落');
+    eq(g.place(H5, 0, n - 4), null, '超出時 place 回傳 null');
+  });
+  test(`N=${n}：不可重疊`, () => {
+    const g = blank(n);
+    ok(g.place(SQ2, 2, 2));
+    ok(!g.canPlace(DOT, 3, 3));
+    ok(g.canPlace(DOT, 4, 4));
+  });
+  test(`N=${n}：消除一整行得分 = 格數 + 10`, () => {
+    const g = blank(n);
+    for (let c = 0; c < n - 1; c++) g.set(n - 1, c, 0);
+    const res = g.place(DOT, n - 1, n - 1);
+    eq(res.rows, [n - 1]); eq(res.cols, []);
+    eq(res.points, 1 + 10);
+    ok(g.board.every(v => v === -1), '棋盤應清空');
+  });
+  test(`N=${n}：行與列同時消除（交叉，L=2）`, () => {
+    const g = blank(n);
+    for (let i = 1; i < n; i++) { g.set(0, i, 0); g.set(i, 0, 0); }
+    g.set(5, 5, 0); // 不在消除範圍的格子要保留
+    const res = g.place(DOT, 0, 0);
+    eq(res.rows, [0]); eq(res.cols, [0]);
+    eq(res.lines, 2);
+    eq(res.points, 1 + 23);
+    eq(res.cleared.length, 2 * n - 1, '交叉格只算一次');
+    eq(g.board.filter(v => v !== -1).length, 1);
+    eq(g.get(5, 5), 0);
+  });
+}
+
+test('一次消除 3 行（2 行 + 1 列）得 36 分 + 格數', () => {
+  const g = blank(8);
+  for (let c = 0; c < 8; c++) { if (c !== 7) { g.set(0, c, 1); g.set(1, c, 1); } }
+  for (let r = 2; r < 8; r++) g.set(r, 7, 1);
+  const V2 = byName('豎 2×1');
+  const res = g.place(V2, 0, 7);
+  eq([res.rows, res.cols], [[0, 1], [7]]);
+  eq(res.points, 2 + 36);
+});
+
+test('已放的格子保留原顏色（形狀 id）', () => {
+  const g = blank(6);
+  g.place(SQ2, 0, 0);
+  eq(g.get(1, 1), SQ2);
+});
+
+test('無法繼續的判斷', () => {
+  const g = blank(6);
+  // 棋盤佈滿，只留下不相鄰的單格空洞
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 6; c++) g.set(r, c, (r % 2 === 0 && c % 2 === 0) ? -1 : 0);
+  g.tray = [SQ2, H5, V5];
+  ok(!g.hasMove(), '2×2 與 1×5 都放不下');
+  g.tray = [SQ2, null, DOT];
+  ok(g.hasMove(), '1×1 放得下');
+  g.tray = [null, null, null];
+  ok(!g.hasMove(), '空的待放區沒有可走的步');
+});
+
+test('hasMove 會嘗試所有位置（只有右下角有空位）', () => {
+  const g = blank(12);
+  g.board.fill(0);
+  for (let r = 9; r < 12; r++) for (let c = 9; c < 12; c++) g.set(r, c, -1);
+  g.tray = [SQ3, null, null];
+  ok(g.hasMove());
+  g.set(11, 11, 0);
+  ok(!g.hasMove());
+});
+
+test('權重：只有某形狀 > 0 時只抽到它', () => {
+  const w = new Array(19).fill(0); w[SQ3] = 5;
+  const g = new Game(10, 6, { weights: w });
+  ok(g.tray.every(id => id === SQ3), JSON.stringify(g.tray));
+});
+test('權重：全 0 不允許', () => {
+  ok(!isValidWeights(new Array(19).fill(0)));
+  ok(!isValidWeights(new Array(19).fill(11)));
+  ok(isValidWeights(new Array(19).fill(1)));
+});
+test('權重：抽取比例接近 權重 ÷ 總權重', () => {
+  const w = new Array(19).fill(0); w[DOT] = 3; w[SQ2] = 1;
+  const g = blank(10);
+  let dots = 0; const T = 20000;
+  for (let i = 0; i < T; i++) if (g.pick(w) === DOT) dots++;
+  const p = dots / T;
+  ok(Math.abs(p - 0.75) < 0.02, '比例 ' + p);
+});
+
+test('K 塊放完才一次補 K 塊', () => {
+  const w = new Array(19).fill(0); w[DOT] = 1;
+  const g = new Game(10, 4, { weights: w });
+  for (let i = 0; i < 3; i++) {
+    const r = g.playFromTray(i, 5, i);
+    ok(r && !r.refilled, '第 ' + (i + 1) + ' 塊不應補充');
+  }
+  eq(g.tray, [null, null, null, DOT]);
+  const r = g.playFromTray(3, 5, 3);
+  ok(r.refilled, '最後一塊放完要補充');
+  eq(g.tray, [DOT, DOT, DOT, DOT]);
+  eq(g.score, 4);
+});
+
+test('playFromTray 放完後偵測遊戲結束', () => {
+  const g = new Game(6, 3, { autoRefill: false });
+  g.board.fill(0);
+  // 零散空格，且放進 (0,0) 不會湊滿任何行列
+  // 每行每列各留兩個不相鄰的空格
+  for (let i = 0; i < 6; i++) { g.set(i, i, -1); g.set(i, (i + 3) % 6, -1); }
+  g.tray = [DOT, SQ2, SQ3];
+  const r = g.playFromTray(0, 0, 0);
+  ok(r.over && g.over, '剩下的 2×2 與 3×3 放不下');
+  eq(g.playFromTray(1, 0, 0), null, '結束後不能再放');
+});
+
+test('N、K 超出範圍會報錯', () => {
+  let threw = 0;
+  for (const [n, k] of [[5, 3], [13, 3], [10, 2], [10, 7]]) { try { new Game(n, k); } catch (e) { threw++; } }
+  eq(threw, 4);
+});
+
+const pass = results.filter(r => r[1]).length;
+document.getElementById('sum').innerHTML =
+  `<span class="${pass === results.length ? 'ok' : 'bad'}">${pass} / ${results.length} 通過</span>`;
+document.getElementById('out').innerHTML = results.map(([n, p, m]) =>
+  `<li class="${p ? 'ok' : 'bad'}">${p ? '✔' : '✘'} ${n}${m ? '：' + m : ''}</li>`).join('');
+window.__testResults = { pass, total: results.length, results };
+</script>
+</body>
+</html>
