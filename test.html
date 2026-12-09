@@ -155,16 +155,164 @@ test('K 塊放完才一次補 K 塊', () => {
   eq(g.score, 4);
 });
 
-test('playFromTray 放完後偵測遊戲結束', () => {
+test('本批中途卡住不算結束（可以回朔）', () => {
   const g = new Game(6, 3, { autoRefill: false });
   g.board.fill(0);
-  // 零散空格，且放進 (0,0) 不會湊滿任何行列
   // 每行每列各留兩個不相鄰的空格
   for (let i = 0; i < 6; i++) { g.set(i, i, -1); g.set(i, (i + 3) % 6, -1); }
   g.tray = [DOT, SQ2, SQ3];
   const r = g.playFromTray(0, 0, 0);
-  ok(r.over && g.over, '剩下的 2×2 與 3×3 放不下');
-  eq(g.playFromTray(1, 0, 0), null, '結束後不能再放');
+  ok(!r.over && !g.over, '中途不判定結束');
+  ok(r.stuck, '應標示卡住');
+  ok(g.undo(), '可以回朔');
+  eq(g.tray, [DOT, SQ2, SQ3]);
+});
+
+// ---------- 回朔 ----------
+test('回朔：可連續回到本批剛補充時，再多就不行', () => {
+  const w = new Array(19).fill(0); w[SQ2] = 1;
+  const g = new Game(10, 3, { weights: w });
+  const board0 = g.board.slice();
+  g.playFromTray(0, 0, 0);
+  g.playFromTray(2, 4, 4);
+  eq(g.score, 8);
+  ok(g.canUndo());
+  ok(g.undo()); eq(g.tray, [null, SQ2, SQ2]); eq(g.score, 4);
+  ok(g.undo()); eq(g.tray, [SQ2, SQ2, SQ2]); eq(g.score, 0);
+  eq(g.board, board0);
+  ok(!g.canUndo() && !g.undo(), '已回到本批開頭');
+});
+test('回朔：消除的行列也會還原', () => {
+  const g = blank(6);
+  for (let c = 0; c < 5; c++) g.set(0, c, 0);
+  g.tray = [DOT, SQ2, SQ2];
+  const r = g.playFromTray(0, 0, 5);
+  eq(r.rows, [0]);
+  ok(g.board.every(v => v === -1));
+  g.undo();
+  eq(g.get(0, 0), 0); eq(g.get(0, 5), -1); eq(g.score, 0);
+});
+test('回朔：補充新方塊後紀錄清空', () => {
+  const w = new Array(19).fill(0); w[DOT] = 1;
+  const g = new Game(10, 3, { weights: w });
+  g.playFromTray(0, 0, 0); g.playFromTray(1, 0, 1);
+  ok(g.canUndo());
+  const r = g.playFromTray(2, 0, 2);
+  ok(r.refilled);
+  ok(!g.canUndo(), '新的一批不能回朔到上一批');
+});
+
+// ---------- 新的結束條件 ----------
+// 用字串建棋盤：# = 有方塊，. = 空格
+function fromRows(strs) {
+  const g = blank(strs.length);
+  strs.forEach((s, r) => [...s].forEach((ch, c) => g.set(r, c, ch === '#' ? 0 : -1)));
+  return g;
+}
+test('結束條件：每塊都放得下，但無法全部放完 → 判定結束', () => {
+  const g = fromRows([
+    '..#.##',
+    '..###.',
+    '##.###',
+    '.#####',
+    '####.#',
+    '#.####',
+  ]);
+  g.tray = [SQ2, SQ2, null];
+  ok(g.hasMove(), '單看每塊都放得下');
+  ok(!g.canFinishTray(), '但兩個 2×2 只有一個位置');
+  g.tray = [SQ2, DOT, null];
+  ok(g.canFinishTray());
+});
+test('結束條件：會考慮放置後的消除（3×3 填滿 6×6 後清空）', () => {
+  const w = new Array(19).fill(0); w[SQ3] = 1;
+  const g = new Game(6, 3, { weights: w });
+  g.playFromTray(0, 0, 0); g.playFromTray(1, 0, 3);
+  const r = g.playFromTray(2, 3, 0);
+  ok(r.refilled);
+  ok(!r.over, '第一塊放 (3,3) 會清空整個棋盤，三塊都放得完');
+});
+test('結束條件：只在補充時判斷（7×7 只有 3×3）', () => {
+  const w = new Array(19).fill(0); w[SQ3] = 1;
+  const g = new Game(7, 3, { weights: w });
+  g.playFromTray(0, 0, 0); g.playFromTray(1, 0, 3);
+  const r = g.playFromTray(2, 3, 0);
+  ok(r.refilled && r.over && g.over, '新的三塊只放得下一塊 → 結束');
+  ok(g.hasMove(), '雖然還有一塊放得下');
+  eq(g.playFromTray(0, 3, 3), null, '結束後不能再放');
+});
+
+test('保險：補充時若誤判為放得完，卡住時會重新確認並結束', () => {
+  const w = new Array(19).fill(0); w[SQ3] = 1;
+  const g = new Game(7, 3, { weights: w });
+  g.playFromTray(0, 0, 0); g.playFromTray(1, 0, 3); g.playFromTray(2, 3, 0);
+  ok(g.over);
+  g.over = false; // 模擬誤判
+  const startBoard = g.board.slice();
+  const r = g.playFromTray(0, 3, 3);
+  ok(r.stuck && !r.over);
+  ok(g.confirmStuck(), '應確認放不完');
+  ok(g.over && !g.canUndo());
+  eq(g.board, startBoard, '回到本批開頭');
+  eq(g.score, 27);
+});
+test('保險：卡住但其實有解時不結束', () => {
+  const g = new Game(6, 3, { autoRefill: false });
+  g.board.fill(0);
+  for (let i = 0; i < 6; i++) { g.set(i, i, -1); g.set(i, (i + 3) % 6, -1); }
+  g.tray = [DOT, DOT, SQ2];
+  g.set(4, 0, -1); g.set(4, 1, -1); g.set(5, 0, -1); g.set(3, 1, -1); // 讓 2×2 有位置（左下）
+  // 先把 1×1 放在 2×2 需要的位置 → 卡住；但從本批開頭有解
+  const r = g.playFromTray(0, 4, 1);
+  ok(r.stuck || g.hasMove());
+  ok(!g.confirmStuck(), '本批有解，不應結束');
+  ok(!g.over);
+});
+
+// 暴力解（不用記憶化與位元運算）和求解器交叉比對
+function bruteForce(g) {
+  const ids = g.tray.filter(t => t !== null);
+  const rec = (board, rest) => {
+    if (!rest.length) return true;
+    for (let i = 0; i < rest.length; i++) {
+      for (let r = 0; r < g.n; r++) for (let c = 0; c < g.n; c++) {
+        const t = blank(g.n); t.board = board.slice();
+        if (t.place(rest[i], r, c) && rec(t.board, rest.filter((_, j) => j !== i))) return true;
+      }
+    }
+    return false;
+  };
+  return rec(g.board, ids);
+}
+test('求解器與暴力解交叉比對（150 個隨機盤面）', () => {
+  let seed = 12345;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let yes = 0, no = 0;
+  for (let t = 0; t < 150; t++) {
+    const g = blank(6);
+    const fill = 0.45 + rnd() * 0.35;
+    for (let i = 0; i < 36; i++) g.board[i] = rnd() < fill ? 0 : -1;
+    g.tray = [0, 1, 2].map(() => Math.floor(rnd() * 19));
+    const a = g.canFinishTray(), b = bruteForce(g);
+    if (a !== b) throw new Error(`第 ${t} 個盤面不一致：求解器 ${a}、暴力解 ${b}`);
+    a ? yes++ : no++;
+  }
+  ok(yes > 10 && no > 10, `可/不可的盤面都要測到（${yes}/${no}）`);
+});
+test('求解器速度：12×12、K=6 隨機盤面每次 < 300ms', () => {
+  let seed = 999, worst = 0;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let t = 0; t < 40; t++) {
+    const g = blank(12, 6);
+    const fill = 0.3 + rnd() * 0.5;
+    for (let i = 0; i < 144; i++) g.board[i] = rnd() < fill ? 0 : -1;
+    g.tray = [0, 1, 2, 3, 4, 5].map(() => Math.floor(rnd() * 19));
+    const t0 = performance.now();
+    g.canFinishTray();
+    worst = Math.max(worst, performance.now() - t0);
+  }
+  ok(worst < 300, `最慢 ${worst.toFixed(1)}ms`);
+  window.__worstMs = worst;
 });
 
 test('N、K 超出範圍會報錯', () => {

@@ -57,8 +57,7 @@
   $('probBtn').onclick = () => { renderProb(); show('prob'); };
 
   function goHome() {
-    cancelCountdown();
-    ['pauseOv', 'countOv', 'resultOv'].forEach(id => ov(id, false));
+    ['pauseOv', 'resultOv'].forEach(id => ov(id, false));
     state = 'idle';
     renderHome();
     show('home');
@@ -180,8 +179,9 @@
   const cv = $('cv');
   const ctx = cv.getContext('2d');
   let game = null;
-  let state = 'idle'; // idle | play | paused | countdown | over | done
+  let state = 'idle'; // idle | play | paused | over | done
   let hi = 0;
+  let stuck = false;  // 本批中途卡住（剩下的都放不下），需要回朔
   let L = null;       // 版面
   let drag = null;    // { slot, id, x, y, offset, pointerId, preview }
   let returns = [];   // 彈回動畫
@@ -194,8 +194,7 @@
   const FLASH_MS = 200, RETURN_MS = 160;
 
   function startGame() {
-    cancelCountdown();
-    ['pauseOv', 'countOv', 'resultOv'].forEach(id => ov(id, false));
+    ['pauseOv', 'resultOv'].forEach(id => ov(id, false));
     game = new G.Game(N, K, { weights });
     hi = getHi(N, K);
     drag = null; returns = []; flashes = []; pops = [];
@@ -210,6 +209,10 @@
   function updateHud() {
     $('score').textContent = game.score;
     $('best').textContent = Math.max(hi, game.score);
+    stuck = !game.over && !game.hasMove();
+    const undoBtn = $('undoBtn');
+    undoBtn.disabled = state !== 'play' || !game.canUndo();
+    undoBtn.classList.toggle('pulse', stuck && !undoBtn.disabled);
   }
 
   function layout() {
@@ -402,6 +405,20 @@
       ctx.globalAlpha = 1;
     }
 
+    // 本批中途卡住：提示回朔
+    if (stuck && state === 'play') {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      const tw = Math.min(L.w - 24, 300), th = 40;
+      const tx = (L.w - tw) / 2, ty = L.trayY + L.trayH - th / 2 - 4;
+      roundRect(ctx, tx, ty, tw, th, 12);
+      ctx.fill();
+      ctx.fillStyle = '#ffe066';
+      ctx.font = '700 17px -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('放不下了！請按 ↶ 回朔', L.w / 2, ty + th / 2);
+    }
+
     // GAME OVER
     if (state === 'over' && t - overAt > FLASH_MS) {
       const e = Math.min(1, (t - overAt - FLASH_MS) / 250);
@@ -488,11 +505,16 @@
       y: L.by + (pv.row + s.h / 2) * L.cell,
       t0: now,
     });
-    updateHud();
     if (res.over) {
       state = 'over';
       overAt = now;
+    } else if (res.stuck && game.confirmStuck()) {
+      // 本批其實怎麼放都放不完：回到本批開頭並結束
+      flashes = []; pops = [];
+      state = 'over';
+      overAt = now - FLASH_MS;
     }
+    updateHud();
   }
 
   function finishGame() {
@@ -508,32 +530,31 @@
     ov('resultOv', true);
   }
 
-  // ---------- 暫停 ----------
-  let countTimer = 0;
-  function cancelCountdown() { clearTimeout(countTimer); countTimer = 0; ov('countOv', false); }
+  // ---------- 回朔 ----------
+  function undo() {
+    if (state !== 'play' || !game.canUndo()) return;
+    drag = null;
+    returns = []; flashes = []; pops = [];
+    game.undo();
+    updateHud();
+  }
 
+  // ---------- 暫停 ----------
   function pause() {
     if (state !== 'play') return;
     cancelDrag();
     state = 'paused';
     ov('pauseOv', true);
+    updateHud();
   }
   function resume() {
     if (state !== 'paused') return;
     ov('pauseOv', false);
-    state = 'countdown';
-    let n = 3;
-    const tick = () => {
-      if (state !== 'countdown') return;
-      if (n === 0) { ov('countOv', false); state = 'play'; return; }
-      $('countNum').textContent = n;
-      ov('countOv', true);
-      n--;
-      countTimer = setTimeout(tick, 1000);
-    };
-    tick();
+    state = 'play';
+    updateHud();
   }
 
+  $('undoBtn').onclick = undo;
   $('pauseBtn').onclick = pause;
   $('resumeBtn').onclick = resume;
   $('restartBtn').onclick = () => startGame();

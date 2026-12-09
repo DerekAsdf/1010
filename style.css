@@ -88,6 +88,10 @@ button:disabled { opacity: .3; cursor: default; }
 .hud-item:nth-child(2) b { color: #ffe066; }
 .pause-btn { width: 46px; height: 46px; border-radius: 12px; background: #696c71; display: flex; gap: 6px; align-items: center; justify-content: center; }
 .pause-btn i { width: 6px; height: 20px; background: #fff; border-radius: 2px; }
+.undo-btn { width: 46px; height: 46px; border-radius: 12px; background: #696c71; font-size: 28px; font-weight: 700; line-height: 1; }
+.undo-btn:not(:disabled):active { background: #5b5e62; }
+.undo-btn.pulse { background: #ffcf3a; color: #3a3a3a; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.12); } }
 #cv { flex: 1; width: 100%; min-height: 0; display: block; }
 
 .overlay {
@@ -95,10 +99,8 @@ button:disabled { opacity: .3; cursor: default; }
   background: rgba(0,0,0,.6); align-items: center; justify-content: center;
 }
 .overlay.show { display: flex; }
-.overlay.clear { background: rgba(0,0,0,.25); }
 .panel { width: 82%; max-width: 320px; text-align: center; }
 .panel h2 { font-size: 32px; margin-bottom: 18px; letter-spacing: 2px; }
-#countNum { font-size: 120px; font-weight: 900; text-shadow: 0 6px 0 rgba(0,0,0,.25); }
 .res-row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 6px; font-size: 18px; }
 .res-row b { font-size: 30px; }
 .newrec { display: none; margin: -8px 0 10px; color: #ffe066; font-size: 22px; font-weight: 800; }

@@ -45,11 +45,67 @@
     const h = Math.max(...d.cells.map(c => c[0])) + 1;
     const w = Math.max(...d.cells.map(c => c[1])) + 1;
     const hue = ((i * 7) % 19) * (360 / 19) + 8;
+    const rowMasks = new Array(h).fill(0); // 每一列的位元遮罩（給求解器用）
+    for (const [r, c] of d.cells) rowMasks[r] |= 1 << c;
     return Object.freeze({
-      id: i, group: d.group, name: d.name, cells: d.cells, w, h,
+      id: i, group: d.group, name: d.name, cells: d.cells, w, h, rowMasks,
       size: d.cells.length, color: hsl2hex(hue, 92, 60),
     });
   });
+
+  // ---------- 求解器 ----------
+  // 判斷能否以「某種順序與位置」把 ids 裡的方塊全部放進棋盤（會考慮放置後的消除）。
+  // rows：每列一個 N 位元整數，1 = 已佔用。
+  // 搜尋量超過 budget 時視為「可以」，避免誤判結束。
+  const BUDGET_HIT = {};
+  function canPlaceAll(rows, n, ids, budget = 300000) {
+    const full = (1 << n) - 1;
+    const order = ids.slice().sort((a, b) => SHAPES[b].size - SHAPES[a].size);
+    const memo = new Set();
+    let nodes = 0;
+
+    // last：上一步放的方塊索引，且那一步「沒有消除」；否則為 -1。
+    // 兩個連續且都沒有消除的放置互換順序結果相同，所以這種情況只搜尋索引遞增的順序。
+    function dfs(cur, remain, last) {
+      if (remain === 0) return true;
+      if (++nodes > budget) throw BUDGET_HIT;
+      const key = remain + ':' + last + ':' + cur.join(',');
+      if (memo.has(key)) return false;
+      const tried = new Set();
+      for (let i = 0; i < order.length; i++) {
+        if (!(remain & (1 << i))) continue;
+        const id = order[i];
+        const tk = id * 2 + (i < last ? 1 : 0);
+        if (tried.has(tk)) continue; // 相同形狀（在 last 同一側）只試一次
+        tried.add(tk);
+        const s = SHAPES[id];
+        for (let r = 0; r <= n - s.h; r++) {
+          for (let c = 0; c <= n - s.w; c++) {
+            let ok = true;
+            for (let k = 0; k < s.h && ok; k++) ok = (cur[r + k] & (s.rowMasks[k] << c)) === 0;
+            if (!ok) continue;
+            const next = cur.slice();
+            for (let k = 0; k < s.h; k++) next[r + k] |= s.rowMasks[k] << c;
+            let colFull = full, rowFull = false;
+            for (let k = 0; k < n; k++) { colFull &= next[k]; if (next[k] === full) rowFull = true; }
+            const cleared = rowFull || colFull !== 0;
+            if (!cleared && i < last) continue; // 可以換成遞增順序，不必重複搜尋
+            if (cleared) for (let k = 0; k < n; k++) next[k] = next[k] === full ? 0 : next[k] & ~colFull;
+            if (dfs(next, remain & ~(1 << i), cleared ? -1 : i)) return true;
+          }
+        }
+      }
+      memo.add(key);
+      return false;
+    }
+
+    try {
+      return dfs(rows, (1 << order.length) - 1, -1);
+    } catch (e) {
+      if (e === BUDGET_HIT) return true;
+      throw e;
+    }
+  }
 
   const SHAPE_COUNT = SHAPES.length;
   const DEFAULT_WEIGHTS = Object.freeze(new Array(SHAPE_COUNT).fill(1));
@@ -81,6 +137,7 @@
       this.tray = new Array(k).fill(null);
       this.score = 0;
       this.over = false;
+      this.history = []; // 本批方塊的放置紀錄（回朔用），補充新方塊時清空
       if (opts.autoRefill !== false) this.refill();
     }
 
@@ -180,12 +237,59 @@
       return 0;
     }
 
-    // 一次補滿 K 塊
+    // 一次補滿 K 塊；此時判斷是否「無論怎麼放都會有剩下的方塊」，是的話遊戲結束
     refill(weights) {
       if (isValidWeights(weights)) this.weights = weights.slice();
       for (let i = 0; i < this.k; i++) this.tray[i] = this.pick();
-      this.over = !this.hasMove();
+      this.history = [];
+      this.over = !this.canFinishTray();
       return this.tray.slice();
+    }
+
+    // 棋盤轉成每列一個位元整數
+    rows() {
+      const n = this.n, rows = new Array(n).fill(0);
+      for (let r = 0; r < n; r++)
+        for (let c = 0; c < n; c++)
+          if (this.board[r * n + c] !== -1) rows[r] |= 1 << c;
+      return rows;
+    }
+
+    // 待放區剩下的方塊能否以某種順序全部放完
+    canFinishTray(budget) {
+      const ids = this.tray.filter(t => t !== null);
+      return canPlaceAll(this.rows(), this.n, ids, budget);
+    }
+
+    // 保險：補充時的檢查若因搜尋量上限而誤判「放得完」，玩家會在本批卡住、只能一直回朔。
+    // 卡住時從本批開頭以更大的上限重新確認；確定放不完就回到本批開頭並結束遊戲。
+    confirmStuck(budget = 5000000) {
+      if (this.over || this.history.length === 0 || this.hasMove()) return false;
+      const start = this.history[0];
+      const t = new Game(this.n, this.k, { autoRefill: false });
+      t.board = start.board;
+      t.tray = start.tray;
+      if (t.canFinishTray(budget)) return false;
+      this.board = start.board;
+      this.tray = start.tray;
+      this.score = start.score;
+      this.history = [];
+      this.over = true;
+      return true;
+    }
+
+    canUndo() {
+      return !this.over && this.history.length > 0;
+    }
+
+    // 回朔一步（最多回到本批剛補充完的狀態）
+    undo() {
+      if (!this.canUndo()) return false;
+      const h = this.history.pop();
+      this.board = h.board;
+      this.tray = h.tray;
+      this.score = h.score;
+      return true;
     }
 
     // 待放區剩下的方塊是否至少有一塊能放進棋盤（嘗試所有位置）
@@ -205,26 +309,29 @@
       return false;
     }
 
-    // 從待放區第 slot 塊放到 (row, col)；全部放完自動補 K 塊；並檢查是否結束
+    // 從待放區第 slot 塊放到 (row, col)；全部放完自動補 K 塊並判斷是否結束。
+    // 本批中途卡住（剩下的都放不下）不算結束，玩家可以回朔；res.stuck 標示這種情況。
     playFromTray(slot, row, col) {
       if (this.over) return null;
       const id = this.tray[slot];
       if (id === null || id === undefined) return null;
+      const snap = { board: this.board.slice(), tray: this.tray.slice(), score: this.score };
       const res = this.place(id, row, col);
       if (!res) return null;
+      this.history.push(snap);
       this.tray[slot] = null;
       res.refilled = false;
       if (this.tray.every(t => t === null)) {
         this.refill();
         res.refilled = true;
       }
-      this.over = !this.hasMove();
       res.over = this.over;
+      res.stuck = !this.over && !this.hasMove();
       return res;
     }
   }
 
-  const api = { SHAPES, SHAPE_COUNT, DEFAULT_WEIGHTS, scoreForLines, isValidWeights, Game };
+  const api = { SHAPES, SHAPE_COUNT, DEFAULT_WEIGHTS, scoreForLines, isValidWeights, canPlaceAll, Game };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Game1010 = api;
 })(typeof self !== 'undefined' ? self : this);

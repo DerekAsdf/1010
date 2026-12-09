@@ -69,6 +69,7 @@
     <div class="hud">
       <div class="hud-item"><span>分數</span><b id="score">0</b></div>
       <div class="hud-item"><span>最高分</span><b id="best">0</b></div>
+      <button class="undo-btn" id="undoBtn" aria-label="回朔" disabled>↶</button>
       <button class="pause-btn" id="pauseBtn" aria-label="暫停"><i></i><i></i></button>
     </div>
     <canvas id="cv"></canvas>
@@ -81,8 +82,6 @@
         <button class="btn" id="homeBtn">回主畫面</button>
       </div>
     </div>
-
-    <div class="overlay clear" id="countOv"><span id="countNum">3</span></div>
 
     <div class="overlay" id="resultOv">
       <div class="panel">

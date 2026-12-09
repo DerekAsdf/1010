@@ -1,5 +1,5 @@
 // 每次更新程式都要改這個版本號，否則手機上會一直看到快取的舊版
-const CACHE = '1010-v1';
+const CACHE = '1010-v2';
 const FILES = [
   './',
   './index.html',
